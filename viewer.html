@@ -186,7 +186,7 @@
 
   <div id="map"></div>
 
-  <div class="journey-like-row">
+  <div class="journey-like-row" id="journey-like-row">
     <button id="j-like-btn" class="like-btn">
       <span id="j-like-icon">🤍</span> <span id="j-like-count">0</span> Like this journey
     </button>
@@ -197,7 +197,7 @@
     <div id="gallery" class="gallery-grid"></div>
   </section>
 
-  <section class="block">
+  <section class="block" id="journey-comments-section">
     <h2>Comments</h2>
     <div id="journey-comments" class="comments-list"></div>
     <form id="journey-comment-form" class="comment-form">
@@ -238,9 +238,11 @@
     distance: document.getElementById('j-distance'),
     duration: document.getElementById('j-duration'),
     photocount: document.getElementById('j-photocount'),
+    likeRow: document.getElementById('journey-like-row'),
     likeBtn: document.getElementById('j-like-btn'),
     likeIcon: document.getElementById('j-like-icon'),
     likeCount: document.getElementById('j-like-count'),
+    commentsSection: document.getElementById('journey-comments-section'),
     gallery: document.getElementById('gallery'),
     journeyComments: document.getElementById('journey-comments'),
     journeyCommentForm: document.getElementById('journey-comment-form'),
@@ -430,6 +432,11 @@
     els.distance.textContent = Number(j.distance_km || 0).toFixed(2) + ' km';
     els.duration.textContent = formatDuration(j.duration_s);
     els.photocount.textContent = state.photos.length;
+
+    // Missing columns on an older share (created before this toggle
+    // existed) come back as undefined, not false - default to enabled.
+    els.likeRow.style.display = j.likes_enabled === false ? 'none' : '';
+    els.commentsSection.style.display = j.comments_enabled === false ? 'none' : '';
   }
 
   function reactionCount(photoId) {
@@ -631,47 +638,59 @@
         body.appendChild(el('div', { class: 'pc-coords', text: Number(p.lat).toFixed(5) + ', ' + Number(p.lng).toFixed(5) }));
       }
 
-      var actions = el('div', { class: 'pc-actions' });
-      var likeBtn = el('button', { class: 'mini-like-btn' + (hasReacted(p.id) ? ' active' : '') });
-      var likeIcon = document.createTextNode(hasReacted(p.id) ? '❤️' : '🤍');
-      var likeCountSpan = document.createElement('span');
-      likeCountSpan.textContent = ' ' + reactionCount(p.id);
-      likeBtn.appendChild(likeIcon);
-      likeBtn.appendChild(likeCountSpan);
-      likeBtn.addEventListener('click', function () {
-        toggleReaction(p.id).then(function () {
-          likeBtn.classList.toggle('active', hasReacted(p.id));
-          likeBtn.replaceChild(document.createTextNode(hasReacted(p.id) ? '❤️' : '🤍'), likeBtn.firstChild);
+      var likesOn = state.journey.likes_enabled !== false;
+      var commentsOn = state.journey.comments_enabled !== false;
+
+      if (likesOn || commentsOn) {
+        var actions = el('div', { class: 'pc-actions' });
+        if (likesOn) {
+          var likeBtn = el('button', { class: 'mini-like-btn' + (hasReacted(p.id) ? ' active' : '') });
+          var likeIcon = document.createTextNode(hasReacted(p.id) ? '❤️' : '🤍');
+          var likeCountSpan = document.createElement('span');
           likeCountSpan.textContent = ' ' + reactionCount(p.id);
-        }).catch(function (e) {
-          alert('Could not update like: ' + e.message);
-        });
-      });
-      actions.appendChild(likeBtn);
+          likeBtn.appendChild(likeIcon);
+          likeBtn.appendChild(likeCountSpan);
+          likeBtn.addEventListener('click', function () {
+            toggleReaction(p.id).then(function () {
+              likeBtn.classList.toggle('active', hasReacted(p.id));
+              likeBtn.replaceChild(document.createTextNode(hasReacted(p.id) ? '❤️' : '🤍'), likeBtn.firstChild);
+              likeCountSpan.textContent = ' ' + reactionCount(p.id);
+            }).catch(function (e) {
+              alert('Could not update like: ' + e.message);
+            });
+          });
+          actions.appendChild(likeBtn);
+        }
 
-      var pComments = commentsFor(p.id);
-      var toggleBtn = el('button', { class: 'pc-comment-toggle', text: '💬 ' + pComments.length });
-      actions.appendChild(toggleBtn);
-      body.appendChild(actions);
+        var toggleBtn, commentsBlock;
+        if (commentsOn) {
+          var pComments = commentsFor(p.id);
+          toggleBtn = el('button', { class: 'pc-comment-toggle', text: '💬 ' + pComments.length });
+          actions.appendChild(toggleBtn);
+        }
+        body.appendChild(actions);
 
-      var commentsBlock = el('div', { class: 'photo-comments' });
-      function renderPhotoComments() {
-        commentsBlock.innerHTML = '';
-        var list = el('div', { class: 'comments-list' });
-        var current = commentsFor(p.id);
-        if (current.length === 0) list.appendChild(el('div', { class: 'comment-empty', text: 'No comments yet.' }));
-        current.forEach(function (c) { list.appendChild(buildCommentCard(c)); });
-        commentsBlock.appendChild(list);
-        commentsBlock.appendChild(buildCommentForm(p.id, function () {
+        if (commentsOn) {
+          commentsBlock = el('div', { class: 'photo-comments' });
+          function renderPhotoComments() {
+            commentsBlock.innerHTML = '';
+            var list = el('div', { class: 'comments-list' });
+            var current = commentsFor(p.id);
+            if (current.length === 0) list.appendChild(el('div', { class: 'comment-empty', text: 'No comments yet.' }));
+            current.forEach(function (c) { list.appendChild(buildCommentCard(c)); });
+            commentsBlock.appendChild(list);
+            commentsBlock.appendChild(buildCommentForm(p.id, function () {
+              renderPhotoComments();
+              toggleBtn.textContent = '💬 ' + commentsFor(p.id).length;
+            }));
+          }
           renderPhotoComments();
-          toggleBtn.textContent = '💬 ' + commentsFor(p.id).length;
-        }));
+          toggleBtn.addEventListener('click', function () {
+            commentsBlock.classList.toggle('open');
+          });
+          body.appendChild(commentsBlock);
+        }
       }
-      renderPhotoComments();
-      toggleBtn.addEventListener('click', function () {
-        commentsBlock.classList.toggle('open');
-      });
-      body.appendChild(commentsBlock);
 
       card.appendChild(body);
       els.gallery.appendChild(card);
