@@ -152,6 +152,29 @@
     background: rgba(255,255,255,0.15); border: none; color: #fff; font-size: 20px;
   }
 
+  /* Days & segments (shares made with app schema v8+) */
+  .day-block { margin-bottom: 18px; }
+  .day-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+    background: var(--paper-warm); border-radius: 14px; padding: 12px 15px; margin-bottom: 8px; }
+  .day-head h3 { font-size: 17px; font-weight: 600; }
+  .day-head .day-meta { font-size: 11px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--ink-muted); }
+  .seg-row { display: flex; gap: 12px; padding: 10px 6px; border-bottom: 1px solid var(--border); cursor: pointer; }
+  .seg-row:hover { background: rgba(196,119,58,0.06); }
+  .seg-icon { width: 32px; height: 32px; border-radius: 10px; background: var(--paper-warm);
+    display: flex; align-items: center; justify-content: center; font-size: 16px; flex: none; }
+  .seg-body { flex: 1; min-width: 0; }
+  .seg-title { font-size: 14px; font-weight: 600; }
+  .seg-meta { font-size: 12px; color: var(--ink-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin-top: 2px; }
+  .seg-diary { font-size: 13px; color: var(--ink); margin-top: 6px; white-space: pre-wrap; }
+  .seg-diary-title { font-weight: 600; margin-top: 6px; font-size: 13px; }
+  .seg-photos { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .seg-photos img, .seg-photos .vid { width: 54px; height: 54px; border-radius: 8px; object-fit: cover;
+    background: #000; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 12px; }
+  .map-legend { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 12px; color: var(--ink-muted); padding: 8px 2px 0; }
+  .map-legend span::before { content: ''; display: inline-block; width: 18px; height: 3px; border-radius: 2px;
+    background: var(--c); vertical-align: middle; margin-right: 6px; }
+  .map-legend span.dashed::before { background: repeating-linear-gradient(90deg, var(--c) 0 4px, transparent 4px 7px); }
+
   .footer-brand { text-align: center; font-size: 11px; color: var(--ink-faint); padding: 20px; }
 
   @media (prefers-color-scheme: dark) {
@@ -191,6 +214,13 @@
       <span id="j-like-icon">🤍</span> <span id="j-like-count">0</span> Like this journey
     </button>
   </div>
+
+  <div class="map-legend" id="map-legend" hidden></div>
+
+  <section class="block" id="days-section" hidden>
+    <h2>Days</h2>
+    <div id="days"></div>
+  </section>
 
   <section class="block">
     <h2>Photos &amp; Videos</h2>
@@ -325,6 +355,39 @@
 
   var state = { journey: null, photos: [], comments: [], reactions: [], map: null, markers: {} };
 
+  // Per-mode line styling and label for shares that carry a structure.
+  var MODES = {
+    walk:       { label: 'Walk',       icon: '🚶', color: '#c4773a' },
+    hike:       { label: 'Hike',       icon: '🥾', color: '#8a4f22' },
+    bike:       { label: 'Bike',       icon: '🚴', color: '#2d7d6f' },
+    car:        { label: 'Car',        icon: '🚗', color: '#3f6b8f' },
+    motorcycle: { label: 'Motorcycle', icon: '🏍️', color: '#3f6b8f' },
+    train:      { label: 'Train',      icon: '🚆', color: '#6b4c9a' },
+    boat:       { label: 'Boat',       icon: '⛴️', color: '#1f6f9f' },
+    flight:     { label: 'Flight',     icon: '✈️', color: '#6b6560', dashed: true },
+    other:      { label: 'Other',      icon: '•',  color: '#6b6560' },
+  };
+  function modeSpec(mode) { return MODES[mode] || MODES.other; }
+  function structureOf() {
+    var st = state.journey && state.journey.structure;
+    return st && st.days && st.days.length ? st : null;
+  }
+  function photoBySource(sourceId) {
+    for (var i = 0; i < state.photos.length; i++) {
+      if (state.photos[i].source_id === sourceId) return state.photos[i];
+    }
+    return null;
+  }
+  function formatClock(ms) {
+    if (ms == null) return '';
+    var d = new Date(ms);
+    return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  }
+  function formatDayDate(ms) {
+    return new Date(ms).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+
   // ── Password gate ──────────────────────────────────────────────────────
 
   function showGateError(msg) {
@@ -410,6 +473,7 @@
         state.reactions = results[2] || [];
         renderHeader();
         renderMap();
+        renderDays();
         renderJourneyLike();
         renderGallery();
         renderJourneyComments();
@@ -424,7 +488,11 @@
   function renderHeader() {
     var j = state.journey;
     els.title.textContent = j.title;
-    els.date.textContent = formatDate(j.created_at);
+    var st = structureOf();
+    var dateText = formatDate(j.created_at);
+    if (st && st.country) dateText += ' · ' + st.country;
+    if (j.updated_at && j.updated_at !== j.created_at) dateText += ' · updated ' + formatDate(j.updated_at);
+    els.date.textContent = dateText;
     if (j.description) {
       els.desc.textContent = j.description;
       els.desc.hidden = false;
@@ -520,7 +588,41 @@
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     }).addTo(map);
 
-    if (track.length > 1) {
+    var st = structureOf();
+    var legendEl = document.getElementById('map-legend');
+    legendEl.innerHTML = '';
+    legendEl.hidden = true;
+    if (st) {
+      // One polyline per segment, coloured by transport mode; flights are a
+      // dashed straight line between their endpoints.
+      var group = L.featureGroup();
+      var usedModes = {};
+      state.segmentLayers = {};
+      st.days.forEach(function (day) {
+        day.segments.forEach(function (seg) {
+          var spec = modeSpec(seg.mode);
+          var pts = seg.mode === 'flight'
+            ? (seg.start && seg.end ? [[seg.start.lat, seg.start.lng], [seg.end.lat, seg.end.lng]] : [])
+            : (seg.track || []).map(function (p) { return [p.lat, p.lng]; });
+          if (pts.length < 2) return;
+          usedModes[seg.mode] = true;
+          var layer = L.polyline(pts, { color: spec.color, weight: 3, dashArray: spec.dashed ? '8 8' : null }).addTo(group);
+          layer.bindTooltip((seg.title || spec.label) + ' · ' + Number(seg.distance_km || 0).toFixed(1) + ' km');
+          state.segmentLayers[seg.id] = layer;
+        });
+      });
+      group.addTo(map);
+      if (group.getLayers().length) map.fitBounds(group.getBounds(), { padding: [24, 24] });
+      Object.keys(usedModes).forEach(function (m) {
+        var spec = modeSpec(m);
+        var span = document.createElement('span');
+        span.style.setProperty('--c', spec.color);
+        if (spec.dashed) span.className = 'dashed';
+        span.textContent = spec.label;
+        legendEl.appendChild(span);
+      });
+      legendEl.hidden = Object.keys(usedModes).length === 0;
+    } else if (track.length > 1) {
       var line = L.polyline(track, { color: '#c4773a', weight: 3 }).addTo(map);
       map.fitBounds(line.getBounds(), { padding: [24, 24] });
     }
@@ -559,6 +661,72 @@
     }
     var marker = state.markers[photoId];
     if (marker && state.map) state.map.panTo(marker.getLatLng());
+  }
+
+  // ── Days & segments ───────────────────────────────────────────────────
+
+  function renderDays() {
+    var section = document.getElementById('days-section');
+    var container = document.getElementById('days');
+    var st = structureOf();
+    container.innerHTML = '';
+    if (!st) { section.hidden = true; return; }
+    section.hidden = false;
+
+    st.days.forEach(function (day) {
+      var block = el('div', { class: 'day-block' });
+      var head = el('div', { class: 'day-head' }, [
+        el('h3', { text: 'Day ' + day.index + (day.title ? ' · ' + day.title : '') }),
+        el('span', { class: 'day-meta', text: formatDayDate(day.date) + ' · ' + day.segments.length + ' segment' + (day.segments.length === 1 ? '' : 's') }),
+      ]);
+      block.appendChild(head);
+
+      day.segments.forEach(function (seg) {
+        var spec = modeSpec(seg.mode);
+        var meta;
+        if (seg.mode === 'flight') {
+          meta = (seg.start_location || '?') + ' → ' + (seg.end_location || '?');
+        } else {
+          meta = Number(seg.distance_km || 0).toFixed(1) + ' km · ' + formatDuration(seg.duration_s || 0);
+        }
+        var times = seg.start_time ? formatClock(seg.start_time) + (seg.end_time ? ' – ' + formatClock(seg.end_time) : '') : '';
+        if (times) meta += ' · ' + times;
+
+        var body = el('div', { class: 'seg-body' }, [
+          el('div', { class: 'seg-title', text: seg.title || spec.label }),
+          el('div', { class: 'seg-meta', text: meta }),
+        ]);
+        if (seg.diary_title) body.appendChild(el('div', { class: 'seg-diary-title', text: seg.diary_title }));
+        if (seg.diary_entry) body.appendChild(el('div', { class: 'seg-diary', text: seg.diary_entry }));
+
+        var photos = (seg.photo_ids || []).map(photoBySource).filter(function (p) { return !!p; });
+        if (photos.length) {
+          var strip = el('div', { class: 'seg-photos' });
+          photos.forEach(function (p) {
+            var thumb = p.media_type === 'video'
+              ? el('div', { class: 'vid', text: '▶' })
+              : el('img', { src: p.storage_path, alt: p.caption || 'Photo' });
+            thumb.addEventListener('click', function (e) { e.stopPropagation(); focusPhoto(p.id); });
+            strip.appendChild(thumb);
+          });
+          body.appendChild(strip);
+        }
+
+        var row = el('div', { class: 'seg-row' }, [
+          el('div', { class: 'seg-icon', text: spec.icon }),
+          body,
+        ]);
+        row.addEventListener('click', function () {
+          var layer = state.segmentLayers && state.segmentLayers[seg.id];
+          if (layer && state.map) {
+            state.map.fitBounds(layer.getBounds(), { padding: [24, 24] });
+            document.getElementById('map').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        });
+        block.appendChild(row);
+      });
+      container.appendChild(block);
+    });
   }
 
   // ── Gallery ────────────────────────────────────────────────────────────
