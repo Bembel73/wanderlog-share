@@ -607,7 +607,10 @@
           if (pts.length < 2) return;
           usedModes[seg.mode] = true;
           var layer = L.polyline(pts, { color: spec.color, weight: 3, dashArray: spec.dashed ? '8 8' : null }).addTo(group);
-          layer.bindTooltip((seg.title || spec.label) + ' · ' + Number(seg.distance_km || 0).toFixed(1) + ' km');
+          // Leaflet renders string tooltip content as HTML, and anyone can
+          // create a share with any segment title: escape it like every
+          // other user text on this page.
+          layer.bindTooltip(esc(seg.title || spec.label) + ' · ' + Number(seg.distance_km || 0).toFixed(1) + ' km');
           state.segmentLayers[seg.id] = layer;
         });
       });
