@@ -209,29 +209,37 @@
     setTimeout(function () { els.saveToast.classList.remove('show'); }, ms || 4000);
   }
 
-  if (!sessionId) {
-    showCenterMessage('⚠️', 'Missing edit link', 'This link is missing a session id. Generate a new one from the "Edit on Desktop" button in the WanderLog app.');
+  if (!sessionId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) {
+    showCenterMessage('⚠️', 'Missing edit link', 'This link is missing a valid session id. Generate a new one from the "Edit on Desktop" button in the Journey Log app.');
     return;
   }
 
-  function rest(path, init) {
-    return fetch(SUPABASE_URL + '/rest/v1/' + path, Object.assign({
-      headers: Object.assign({
+  // Since schema v9 the session table can't be read or written directly:
+  // the page goes through two functions that take the session id from the
+  // link and refuse expired sessions (see supabase/schema.sql).
+  function rpc(name, body) {
+    return fetch(SUPABASE_URL + '/rest/v1/rpc/' + name, {
+      method: 'POST',
+      headers: {
         apikey: ANON_KEY,
         Authorization: 'Bearer ' + ANON_KEY,
         'Content-Type': 'application/json',
-      }, (init && init.headers) || {}),
-    }, init || {})).then(function (res) {
+      },
+      body: JSON.stringify(body),
+    }).then(function (res) {
       if (!res.ok) {
-        return res.text().then(function (t) { throw new Error(t || ('Request failed (' + res.status + ')')); });
+        return res.text().then(function (t) {
+          var message = '';
+          try { message = JSON.parse(t).message || ''; } catch (e) { message = t; }
+          throw new Error(message || ('Request failed (' + res.status + ')'));
+        });
       }
-      if (res.status === 204) return null;
       return res.json();
     });
   }
 
   function fetchSession() {
-    return rest('desktop_edit_sessions?id=eq.' + encodeURIComponent(sessionId) + '&select=*')
+    return rpc('get_desktop_edit_session', { p_id: sessionId })
       .then(function (rows) {
         if (!rows || rows.length === 0) return null;
         return rows[0];
@@ -239,11 +247,7 @@
   }
 
   function saveSession(correctedPoints) {
-    return rest('desktop_edit_sessions?id=eq.' + encodeURIComponent(sessionId), {
-      method: 'PATCH',
-      headers: { Prefer: 'return=minimal' },
-      body: JSON.stringify({ corrected_points: correctedPoints, status: 'completed' }),
-    });
+    return rpc('submit_desktop_correction', { p_id: sessionId, p_points: correctedPoints });
   }
 
   // ── State ────────────────────────────────────────────────────────────────
