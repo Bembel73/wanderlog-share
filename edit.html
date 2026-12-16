@@ -3,8 +3,12 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<!-- Leaflet comes from this repository (vendor/), and the page may only talk to the Supabase project and
+     GraphHopper (review finding X3). Inline script is still allowed here: the buttons use onclick
+     attributes, and the page shows coordinates only, no text from other people. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.tile.openstreetmap.org; connect-src https://fqqgozzvbuswzpstgtec.supabase.co https://graphhopper.com; base-uri 'none'; form-action 'none'" />
 <title>WanderLog - Edit Route</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="vendor/leaflet.css" />
 <style>
   :root {
     --ink: #1a1714;
@@ -162,7 +166,7 @@
 <div id="save-toast"></div>
 <div id="busy-overlay"><div class="spinner"></div></div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="vendor/leaflet.js"></script>
 <script>
 (function () {
   'use strict';
